@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090909">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Manrope:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="logo.jpg">
+<title>Administración | AURUM Jewelry</title></head>
+<body class="admin-body">
+<header class="admin-top"><div style="display:flex;align-items:center;gap:14px"><img src="logo.jpg" alt="AURUM"><div><div class="eyebrow">Panel privado</div><strong class="serif" style="font-size:25px">AURUM Jewelry</strong></div></div><a href="index.html" style="color:#f0cf72;text-decoration:none;font-size:11px;letter-spacing:.12em">VER TIENDA ↗</a></header>
+<main class="admin-shell" id="app"><div class="login-card"><h2>Acceso administrador</h2><p>Conecta el proyecto AURUM para continuar.</p></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script>
+<script>
+(() => {
+ const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const money=n=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(n)||0);
+ const cfg=window.AURUM_CONFIG||{},ready=cfg.supabaseUrl?.startsWith("https://")&&cfg.supabaseKey&&!cfg.supabaseKey.includes("PEGA_AQUI");
+ const db=ready?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey):null;
+ const app=$("app"),bucket="fotos";let session=null,activeTab="portada",cache={categorias:[],productos:[],manilla_opciones:[],ajustes:null},editId=null;
+ const defs={
+  categorias:{title:"Categorías",fields:[["nombre","Nombre de la categoría","text",true],["orden","Orden de aparición","number"]],max:1},
+  productos:{title:"Productos",fields:[["nombre","Nombre del producto","text",true],["sku","Referencia / SKU","text"],["precio","Precio en COP","number",true],["stock","Unidades disponibles","number",true],["category_id","Categoría","category"],["descripcion","Descripción","textarea"],["orden","Orden de aparición","number"],["publicado","Visible en la tienda","checkbox"]],max:6},
+  manilla_opciones:{title:"Materiales para el constructor",fields:[["categoria","Grupo / categoría del material","text",true],["nombre","Nombre del material","text",true],["precio","Precio por unidad en COP","number",true],["stock","Unidades disponibles","number",true],["orden","Orden de aparición","number"],["activo","Disponible en el constructor","checkbox"]],max:6}
+ };
+ const say=(msg,ok=false)=>{const n=$("notice");if(n){n.textContent=msg;n.className="notice "+(ok?"success":"") ;n.hidden=false}};
+ async function loadData(){
+   const [c,p,m,s]=await Promise.all([
+    db.from("categorias").select("*").order("orden"),
+    db.from("productos").select("*").order("orden"),
+    db.from("manilla_opciones").select("*").order("orden"),
+    db.from("ajustes").select("datos").eq("id",1).maybeSingle()
+   ]);
+   for(const r of [c,p,m,s])if(r.error)throw r.error;
+   cache={categorias:c.data||[],productos:p.data||[],manilla_opciones:m.data||[],ajustes:s.data?.datos||{}};
+ }
+ async function compressImage(file){
+   let bitmap;
+   try{bitmap=await createImageBitmap(file)}catch(e){throw new Error("No se pudo leer esta imagen. Si es HEIC/Live Photo, conviértela a JPG y vuelve a subirla.")}
+   const max=1800,scale=Math.min(1,max/Math.max(bitmap.width,bitmap.height));
+   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const ctx=canvas.getContext("2d",{alpha:false});ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.86));
+   if(!blob)throw new Error("No se pudo comprimir la imagen.");
+   return blob;
+ }
+ function filePicker(id,max,existing=[]){
+   let items=existing.map(url=>({url,old:true})),busy=false;
+   const host=$(id);host.innerHTML=`<div class="filebox"><label><strong>Fotografías (máximo ${max})</strong><br><input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/*" multiple></label><div class="hint">Se comprimen al seleccionarlas: JPG optimizado, máximo 1800 px y calidad 86 %. Puedes tocar ✕ para quitar una.</div><div class="preview-list"></div><div class="status" aria-live="polite"></div></div>`;
+   const input=host.querySelector("input"),list=host.querySelector(".preview-list"),status=host.querySelector(".status");
+   function draw(){list.innerHTML="";items.forEach((it,i)=>{const box=document.createElement("div");box.className="preview-item";const im=document.createElement("img");im.src=it.preview||it.url;im.alt="Vista previa";const b=document.createElement("button");b.type="button";b.textContent="✕";b.onclick=()=>{if(it.preview)URL.revokeObjectURL(it.preview);items.splice(i,1);draw()};box.append(im,b);list.append(box)})}
+   input.onchange=async()=>{const files=[...input.files],slots=max-items.length;if(files.length>slots)status.textContent=`Solo se agregarán ${slots} foto(s): máximo ${max}.`;else status.textContent="Comprimiendo fotografías…";
+    busy=true;input.disabled=true;
+    for(const f of files.slice(0,Math.max(0,slots))){try{const blob=await compressImage(f);items.push({blob,preview:URL.createObjectURL(blob)});draw()}catch(err){status.textContent=err.message}}
+    busy=false;input.disabled=false;if(!status.textContent.includes("No se pudo"))status.textContent=`${items.length} de ${max} fotografía(s) listas.`;input.value="";
+   };
+   draw();
+   return async()=>{if(busy)throw new Error("Espera a que termine la compresión de las fotografías.");const urls=[];for(const item of items){if(item.old){urls.push(item.url);continue}const path=`${new Date().getFullYear()}/${crypto.randomUUID()}.jpg`;const{error}=await db.storage.from(bucket).upload(path,item.blob,{contentType:"image/jpeg",upsert:false});if(error)throw error;urls.push(db.storage.from(bucket).getPublicUrl(path).data.publicUrl)}return urls};
+ }
+ function fieldHtml(field,value=""){
+   const [name,label,type,required]=field,req=required?"required":"";
+   if(type==="textarea")return `<div class="field full"><label>${label}</label><textarea name="${name}">${esc(value??"")}</textarea></div>`;
+   if(type==="category")return `<div class="field"><label>${label}</label><select name="${name}"><option value="">Sin categoría</option>${cache.categorias.map(c=>`<option value="${esc(c.id)}" ${String(value)===String(c.id)?"selected":""}>${esc(c.nombre)}</option>`).join("")}</select></div>`;
+   if(type==="checkbox")return `<div class="field"><label><input type="checkbox" name="${name}" ${value===undefined||value===null||value===true?"checked":value?"checked":""}> ${label}</label></div>`;
+   return `<div class="field"><label>${label}</label><input name="${name}" type="${type}" value="${esc(value??"")}" ${req} ${type==="number"?'min="0" step="1"':""}></div>`;
+ }
+ function formFor(table,item=null){
+   const def=defs[table],isEdit=!!item;editId=item?.id||null;
+   const host=$("editor");
+   host.innerHTML=`<h3>${isEdit?"Editar":"Agregar"} ${def.title.toLowerCase()}</h3><form id="recordForm" class="admin-form">${def.fields.map(f=>fieldHtml(f,item?.[f[0]])).join("")}<div class="field full" id="photoPicker"></div><div class="field full admin-actions"><button type="submit">${isEdit?"Guardar cambios":"Guardar"}</button><button type="button" class="ghost" id="cancelEdit">Cancelar</button></div></form>`;
+   const photos=filePicker("photoPicker",def.max,item?.image_urls||[]);
+   $("cancelEdit").onclick=()=>{editId=null;host.innerHTML="<p class='hint'>Selecciona «Agregar» o edita un registro de la lista.</p>"};
+   $("recordForm").onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{
+     const data={};for(const f of def.fields){const [name,,type]=f,el=e.target.elements[name];data[name]=type==="checkbox"?el.checked:type==="number"?(el.value===""?0:Number(el.value)):el.value.trim()||null}
+     data.image_urls=await photos();
+     const result=isEdit?await db.from(table).update(data).eq("id",item.id):await db.from(table).insert(data);
+     if(result.error)throw result.error;
+     await refresh();editId=null;showTab(table);say("Cambios guardados correctamente.",true);
+   }catch(err){say("No se pudo guardar: "+err.message);btn.disabled=false}
+   };
+ }
+ function rows(table){
+   const def=defs[table],items=cache[table],host=$("recordList");
+   host.innerHTML=items.length?items.map(x=>`<div class="admin-row"><img src="${esc(x.image_urls?.[0]||"logo.jpg")}" alt=""><div><strong>${esc(x.nombre||"Sin nombre")}</strong><small>${table==="productos"?money(x.precio)+" · "+(x.publicado?"Publicado":"Oculto"):table==="manilla_opciones"?`${esc(x.categoria||"Otros")} · ${money(x.precio)}`:"Categoría"}</small></div><button type="button" data-edit="${esc(x.id)}">Editar</button><button type="button" class="danger delete-btn" data-delete="${esc(x.id)}">Eliminar</button></div>`).join(""):'<div class="empty">Todavía no hay registros.</div>';
+   host.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>formFor(table,items.find(x=>String(x.id)===b.dataset.edit)));
+   host.querySelectorAll("[data-delete]").forEach(b=>b.onclick=async()=>{const x=items.find(v=>String(v.id)===b.dataset.delete);if(!confirm(`¿Eliminar «${x?.nombre||"este registro"}»?`))return;const{error}=await db.from(table).delete().eq("id",b.dataset.delete);if(error){say("No se pudo eliminar: "+error.message);return}await refresh();showTab(table);say("Registro eliminado.",true)});
+ }
+ async function saveSettings(e){
+   e.preventDefault();const f=e.target,btn=f.querySelector('[type=submit]');btn.disabled=true;
+   try{const pics=await window.coverPhotos();const datos={eslogan:f.eslogan.value.trim(),texto:f.texto.value.trim(),whatsapp:f.whatsapp.value.trim(),fotos:pics};
+     const{error}=await db.from("ajustes").upsert({id:1,datos});if(error)throw error;cache.ajustes=datos;say("Portada actualizada correctamente.",true)
+   }catch(err){say("No se pudo guardar la portada: "+err.message)}finally{btn.disabled=false}
+ }
+ function showCover(){
+   const a=cache.ajustes||{};
+   $("workspace").innerHTML=`<section class="admin-card"><h2>Portada editable</h2><p>Actualiza el mensaje principal, las fotografías y el WhatsApp que aparece en la tienda.</p><form id="coverForm" class="admin-form"><div class="field full"><label>Frase principal</label><input name="eslogan" maxlength="100" value="${esc(a.eslogan||"Oro que cuenta tu historia")}" required></div><div class="field full"><label>Texto de presentación</label><textarea name="texto" maxlength="300">${esc(a.texto||"Joyas y manillas elegidas para acompañarte todos los días.")}</textarea></div><div class="field full"><label>WhatsApp con indicativo de país (ejemplo: 573001234567)</label><input name="whatsapp" inputmode="numeric" value="${esc(a.whatsapp||"")}" placeholder="57..."></div><div class="field full" id="coverPicker"></div><div class="field full"><button type="submit">Guardar portada</button></div></form></section>`;
+   window.coverPhotos=filePicker("coverPicker",6,a.fotos||[]);$("coverForm").onsubmit=saveSettings;
+ }
+ function showTab(tab){
+   activeTab=tab;document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
+   $("notice").hidden=true;
+   if(tab==="portada"){showCover();return}
+   const def=defs[tab];$("workspace").innerHTML=`<section class="admin-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap"><div><h2>${def.title}</h2><p>${tab==="manilla_opciones"?"Crea los grupos que quieras: balines, tejidos, dijes, cadenas, anillos u otros. El constructor los agrupa automáticamente por este nombre.":tab==="categorias"?"Crea categorías con el nombre que quieras para organizar la tienda.":"Administra las piezas visibles en el catálogo público."}</p></div><button id="addRecord">Agregar nuevo</button></div><div id="editor"><p class="hint">Pulsa «Agregar nuevo» o edita un registro.</p></div></section><section class="admin-card"><h2>Registros</h2><div class="admin-list" id="recordList"></div></section>`;
+   $("addRecord").onclick=()=>formFor(tab);rows(tab);
+ }
+ async function refresh(){await loadData()}
+ function dashboard(){
+   app.innerHTML=`<div class="admin-title"><span class="eyebrow">Espacio de administración</span><h1>Panel de control</h1><p>Gestiona la tienda AURUM sin editar archivos ni código.</p></div><div id="notice" class="notice" hidden></div><div class="tabs-admin"><button data-tab="portada" class="active">Portada</button><button data-tab="categorias">Categorías</button><button data-tab="productos">Productos</button><button data-tab="manilla_opciones">Materiales del constructor</button><button id="logout" class="ghost">Cerrar sesión</button></div><div id="workspace"></div>`;
+   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+   $("logout").onclick=async()=>{await db.auth.signOut();renderLogin()};
+   showTab("portada");
+ }
+ function renderLogin(){
+   app.innerHTML=`<section class="login-card" style="max-width:470px;margin:70px auto"><span class="eyebrow">Acceso restringido</span><h2>Bienvenida a AURUM</h2><p>Ingresa con el correo y la contraseña del usuario administrador.</p><div id="loginNotice" class="notice" hidden></div><form id="loginForm"><div class="field"><label>Correo electrónico</label><input name="email" type="email" autocomplete="username" required></div><div class="field" style="margin-top:12px"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div><button style="margin-top:18px" type="submit">Ingresar al administrador</button></form></section>`;
+   $("loginForm").onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector("button");b.disabled=true;const{data,error}=await db.auth.signInWithPassword({email:f.email.value,password:f.password.value});if(error){$("loginNotice").hidden=false;$("loginNotice").textContent="No se pudo iniciar sesión: "+error.message;b.disabled=false;return}await checkAdmin(data.session)};
+ }
+ async function checkAdmin(s){
+   session=s;
+   const{data,error}=await db.from("profiles").select("role").eq("id",s.user.id).maybeSingle();
+   if(error||data?.role!=="admin"){await db.auth.signOut();renderLogin();const n=$("loginNotice");n.hidden=false;n.textContent="Esta cuenta no tiene permisos de administrador. Asigna el rol admin en la tabla profiles.";return}
+   try{await loadData();dashboard()}catch(e){app.innerHTML=`<div class="notice">No se pudieron cargar los datos: ${esc(e.message)}. Revisa las políticas RLS y ejecuta el SQL de instalación.</div>`}
+ }
+ async function start(){
+   if(!ready){app.innerHTML=`<section class="login-card"><h2>Falta conectar Supabase</h2><p>Abre <strong>config.js</strong> y pega la URL y la clave publicable de tu proyecto AURUM.</p></section>`;return}
+   const{data}=await db.auth.getSession();if(data.session)await checkAdmin(data.session);else renderLogin();
+   db.auth.onAuthStateChange((_event,s)=>{if(!s){session=null;renderLogin()}});
+ }
+ start();
+})();
+</script></body></html>
