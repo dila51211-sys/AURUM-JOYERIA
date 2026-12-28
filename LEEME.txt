@@ -1,0 +1,32 @@
+AURUM JEWELRY — ENTREGA
+
+ARCHIVOS:
+- index.html: tienda pública.
+- admin.html: administrador independiente.
+- styles.css: diseño compartido.
+- config.js: URL y clave publicable del proyecto Supabase AURUM.
+- logo.jpg: logo original incluido en el ZIP recibido, sin redibujar ni recolorear.
+- supabase.sql: instalación/actualización de tablas, permisos y bucket.
+
+INSTALACIÓN:
+1. Haz una copia de seguridad del repositorio y de Supabase.
+2. Sube todos los archivos a la raíz del repositorio GitHub Pages.
+3. En config.js pega Project URL y Publishable/anon key del proyecto AURUM.
+4. En Supabase > SQL Editor ejecuta supabase.sql.
+5. En Authentication > Users crea o localiza tu usuario administrador.
+6. En SQL Editor ejecuta, cambiando el correo:
+   insert into public.profiles (id, role)
+   select id, 'admin' from auth.users where email = 'TU_CORREO_ADMIN'
+   on conflict (id) do update set role = 'admin';
+7. Abre /admin.html e inicia sesión.
+8. En el administrador configura portada, WhatsApp, categorías, productos y materiales.
+
+IMPORTANTE:
+- No uses la service_role key en config.js. Solo Publishable/anon key.
+- Las fotos se reducen a JPG, máximo 1800 px y calidad 86%, antes de subir.
+- La interfaz permite hasta 6 fotos por producto/material y hasta 6 fotos de portada.
+- Live Photos/HEIC puede que no se pueda decodificar en todos los navegadores. Si falla, exporta como JPG.
+- La compresión ocurre en el navegador. El límite real de subida lo controla también Supabase Storage.
+- Las categorías de materiales son texto libre: el constructor agrupa dinámicamente por el nombre que escribas.
+- La página pública no incluye enlace ni botón al administrador. El acceso directo es /admin.html.
+- Revisa y completa los textos legales antes de publicar.
